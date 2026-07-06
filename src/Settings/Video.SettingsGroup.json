@@ -127,6 +127,15 @@
     "default":     false
 },
 {
+    "name":             "uvcVideoRotation",
+    "shortDesc": "UVC/HDMI Camera Video Rotation",
+    "longDesc":  "Corrects the orientation of video coming from a USB/HDMI camera source (e.g. an HDMI-in FPV VRX on RadioMaster AX12). The Android camera HAL reports a fixed sensor-orientation for these HDMI-in 'camera' devices that is meant for a physical rear-facing phone camera, which is usually wrong for a pass-through HDMI source, resulting in a rotated picture.",
+    "type":             "uint32",
+    "enumStrings":      "No Rotation,Rotate 90° Counter-Clockwise,Rotate 180°,Rotate 90° Clockwise",
+    "enumValues":       "0,90,180,270",
+    "default":     90
+},
+{
     "name":             "forceVideoDecoder",
     "shortDesc":        "Force specific category of video decode",
     "longDesc":         "Force the change of prioritization between video decode methods, allowing the user to force some video hardware decode plugins if necessary.",

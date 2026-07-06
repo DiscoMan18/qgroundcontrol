@@ -113,6 +113,14 @@ SettingsPage {
             visible:            fact.visible
             indexModel:         false
         }
+
+        LabelledFactComboBox {
+            Layout.fillWidth:   true
+            label:              qsTr("HDMI/USB Camera Rotation")
+            fact:               _videoSettings.uvcVideoRotation
+            visible:            _videoManager.isUvc && fact.visible
+            indexModel:         false
+        }
     }
 
     SettingsGroupLayout {

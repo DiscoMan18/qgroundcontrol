@@ -219,10 +219,20 @@ GPSBaseStationSupport *GPSProvider::_connectGPS()
         gpsDriver = new GPSDriverSBF(&_callbackEntry, this, &_sensorGps, &_satelliteInfo, kGPSHeadingOffset);
         baudrate = 0;
         break;
-    case GPSType::u_blox:
-        gpsDriver = new GPSDriverUBX(GPSDriverUBX::Interface::UART, &_callbackEntry, this, &_sensorGps, &_satelliteInfo);
+    case GPSType::u_blox: {
+        // NOTE: PX4-GPSDrivers (pulled live via CPM GIT_TAG main) added a required
+        // GPSDriverUBX::Settings argument to this constructor. Values below preserve
+        // the previous implicit behavior for a stationary/base-station RTK receiver.
+        GPSDriverUBX::Settings ubxSettings{};
+        ubxSettings.dynamic_model  = 2; // UBX dynModel: stationary (appropriate for a ground RTK base station)
+        ubxSettings.heading_offset = kGPSHeadingOffset;
+        ubxSettings.uart2_baudrate = 0;
+        ubxSettings.ppk_output     = false;
+        ubxSettings.mode           = GPSDriverUBX::UBXMode::Normal;
+        gpsDriver = new GPSDriverUBX(GPSDriverUBX::Interface::UART, &_callbackEntry, this, &_sensorGps, &_satelliteInfo, ubxSettings);
         baudrate = 0;
         break;
+    }
     case GPSType::femto:
         gpsDriver = new GPSDriverFemto(&_callbackEntry, this, &_sensorGps, &_satelliteInfo);
         baudrate = 0;

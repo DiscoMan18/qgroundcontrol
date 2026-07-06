@@ -21,7 +21,8 @@ Rectangle {
     anchors.centerIn:   parent
     visible:            _videoManager.isUvc
 
-    property var _videoManager: QGroundControl.videoManager
+    property var _videoManager:    QGroundControl.videoManager
+    property var _videoSettings:   QGroundControl.settingsManager.videoSettings
 
     function adjustAspectRatio() {
         //-- Set aspect ratio
@@ -71,5 +72,12 @@ Rectangle {
         id:             videoOutput
         anchors.fill:   parent
         fillMode:       VideoOutput.PreserveAspectCrop
+        // The AX12 (and similar Android devices) expose an HDMI-in FPV VRX to Qt Multimedia
+        // as a plain "camera" via the Android Camera2 HAL. That HAL reports a fixed
+        // sensor-orientation meant for a physical rear-facing phone camera, which does not
+        // apply to a pass-through HDMI source, so the frame arrives pre-rotated. Compensate
+        // for it here rather than baking in a single hard-coded value, since the correct
+        // rotation can depend on the specific VRX/HDMI-in implementation.
+        orientation:    _videoSettings.uvcVideoRotation.rawValue
     }
 }
