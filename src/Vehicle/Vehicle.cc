@@ -106,6 +106,7 @@ Vehicle::Vehicle(LinkInterface*             link,
     , _vibrationFactGroup           (this)
     , _temperatureFactGroup         (this)
     , _clockFactGroup               (this)
+    , _linkFactGroup                (this)
     , _setpointFactGroup            (this)
     , _distanceSensorFactGroup      (this)
     , _localPositionFactGroup       (this)
@@ -216,6 +217,7 @@ Vehicle::Vehicle(MAV_AUTOPILOT              firmwareType,
     , _windFactGroup                    (this)
     , _vibrationFactGroup               (this)
     , _clockFactGroup                   (this)
+    , _linkFactGroup                    (this)
     , _distanceSensorFactGroup          (this)
     , _localPositionFactGroup           (this)
     , _localPositionSetpointFactGroup   (this)
@@ -327,6 +329,7 @@ void Vehicle::_commonInit()
     _addFactGroup(&_vibrationFactGroup,         _vibrationFactGroupName);
     _addFactGroup(&_temperatureFactGroup,       _temperatureFactGroupName);
     _addFactGroup(&_clockFactGroup,             _clockFactGroupName);
+    _addFactGroup(&_linkFactGroup,              _linkFactGroupName);
     _addFactGroup(&_setpointFactGroup,          _setpointFactGroupName);
     _addFactGroup(&_distanceSensorFactGroup,    _distanceSensorFactGroupName);
     _addFactGroup(&_localPositionFactGroup,     _localPositionFactGroupName);
@@ -1427,6 +1430,13 @@ void Vehicle::_handleRadioStatus(mavlink_message_t& message)
         _telemetryRNoise = rnoise;
         emit telemetryRNoiseChanged(_telemetryRNoise);
     }
+
+    //-- Mirror into VehicleLinkFactGroup so RSSI/LQ/SNR/TX buffer can be shown in the
+    //   customizable telemetry value widgets (e.g. next to the compass on the Fly view).
+    //   NOTE: remrssi is repurposed here to carry Link Quality (0-100%) rather than a
+    //   second RSSI value, matching the convention used by most CRSF/ELRS-to-MAVLink
+    //   bridges, since RADIO_STATUS has no dedicated LQ field.
+    _linkFactGroup.updateFromRadioStatus(rssi, remrssi, lnoise, rstatus.txbuf);
 }
 
 void Vehicle::_handleRCChannels(mavlink_message_t& message)

@@ -1,0 +1,39 @@
+{
+    "version":      1,
+    "fileType":     "FactMetaData",
+    "QGC.MetaData.Facts":
+[
+{
+    "name":             "rssi",
+    "shortDesc":        "RSSI",
+    "longDesc":         "Received Signal Strength Indicator, from RADIO_STATUS.rssi.",
+    "type":             "int32",
+    "decimalPlaces":    0,
+    "units":            "dBm"
+},
+{
+    "name":             "lq",
+    "shortDesc":        "Link Quality",
+    "longDesc":         "Link Quality (percentage of packets successfully received), from RADIO_STATUS.remrssi.",
+    "type":             "int32",
+    "decimalPlaces":    0,
+    "units":            "%"
+},
+{
+    "name":             "snr",
+    "shortDesc":        "SNR",
+    "longDesc":         "Signal-to-Noise ratio, from RADIO_STATUS.noise.",
+    "type":             "int32",
+    "decimalPlaces":    0,
+    "units":            "dB"
+},
+{
+    "name":             "txBuffer",
+    "shortDesc":        "TX Buffer",
+    "longDesc":         "Transmit buffer fill level, from RADIO_STATUS.txbuf.",
+    "type":             "int32",
+    "decimalPlaces":    0,
+    "units":            "%"
+}
+]
+}
