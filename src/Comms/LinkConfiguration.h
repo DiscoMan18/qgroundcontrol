@@ -88,6 +88,7 @@ public:
 #ifndef QGC_AIRLINK_DISABLED
         AirLink,
 #endif
+        TypeCRSF,       ///< Native CRSF (Crossfire/ExpressLRS) telemetry link
         TypeLogReplay,
         TypeLast        // Last type value (type >= TypeLast == invalid)
     };

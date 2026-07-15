@@ -82,7 +82,7 @@ Item {
     readonly property string changeCruiseSpeedMessage:          qsTr("Change the maximum horizontal cruise speed.")
     readonly property string changeAirspeedMessage:             qsTr("Change the equivalent airspeed setpoint.")
     readonly property string gotoMessage:                       qsTr("Move the vehicle to the specified location.")
-             property string setWaypointMessage:                qsTr("Adjust current waypoint to %1.").arg(_actionData)
+             property string setWaypointMessage:                qsTr("Point the bearing/distance indicator at %1 (and, if a mission-capable autopilot is connected, redirect its active mission there too).").arg(_actionData)
     readonly property string orbitMessage:                      qsTr("Orbit the vehicle around the specified location.")
     readonly property string landAbortMessage:                  qsTr("Abort the landing sequence.")
     readonly property string pauseMessage:                      qsTr("Pause the vehicle at it's current position, adjusting altitude up or down as needed.")
@@ -677,6 +677,11 @@ Item {
             break
         case actionSetWaypoint:
             _activeVehicle.setCurrentMissionSequence(actionData)
+            // AX12: also re-target the bearing/distance indicator to this waypoint - lets you
+            // manually correct it (e.g. after flying past a waypoint without triggering its
+            // capture radius) using the same map-tap gesture, independent of whether the
+            // MAVLink command above actually reaches a real autopilot.
+            globals.waypointBearingState.setManualTarget(actionData)
             break
         case actionOrbit:
             var valueInMeters = _unitsConversion.appSettingsVerticalDistanceUnitsToMeters(sliderOutputValue)

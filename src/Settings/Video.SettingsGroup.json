@@ -133,7 +133,23 @@
     "type":             "uint32",
     "enumStrings":      "No Rotation,Rotate 90° Counter-Clockwise,Rotate 180°,Rotate 90° Clockwise",
     "enumValues":       "0,90,180,270",
-    "default":     90
+    "default":     270
+},
+{
+    "name":             "uvcRecordingRotation",
+    "shortDesc":        "UVC/HDMI Recording Rotation",
+    "longDesc":         "Rotation applied to RECORDED video, independent of the on-screen preview rotation above. These genuinely differ: the preview rotation compensates for how Android's camera HAL presents the HDMI-in device to the QML video item, while recorded frames go straight from the camera to the hardware encoder and may already be correctly oriented. Applied as an MP4 container orientation flag, so it costs nothing at record time.",
+    "type":             "uint32",
+    "enumStrings":      "No Rotation,Rotate 90° Clockwise,Rotate 180°,Rotate 90° Counter-Clockwise",
+    "enumValues":       "0,90,180,270",
+    "default":     0
+},
+{
+    "name":             "uvcRecordingResolution",
+    "shortDesc":        "UVC Recording Resolution",
+    "longDesc":         "Manual override for the UVC/HDMI camera recording resolution, stored as 'WxH'. Empty means automatic (highest resolution the device reports supporting).",
+    "type":             "string",
+    "default":          "1280x720"
 },
 {
     "name":             "forceVideoDecoder",

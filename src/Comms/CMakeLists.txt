@@ -1,5 +1,13 @@
 target_sources(${CMAKE_PROJECT_NAME}
     PRIVATE
+        CRSF/CRSFLink.cc
+        CRSF/CRSFLink.h
+        CRSF/CRSFLinkConfiguration.cc
+        CRSF/CRSFLinkConfiguration.h
+        CRSF/CRSFParser.cc
+        CRSF/CRSFParser.h
+        CRSF/CRSFTelemetry.cc
+        CRSF/CRSFTelemetry.h
         LinkConfiguration.cc
         LinkConfiguration.h
         LinkInterface.cc
@@ -18,7 +26,7 @@ target_sources(${CMAKE_PROJECT_NAME}
         UDPLink.h
 )
 
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/CRSF)
 
 # target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE QABSTRACTSOCKET_DEBUG)
 

@@ -17,6 +17,9 @@
  */
 
 #include "QGCApplication.h"
+#ifdef Q_OS_ANDROID
+#include "AndroidInterface.h"
+#endif
 
 #include <QtCore/QEvent>
 #include <QtCore/QFile>
@@ -30,6 +33,8 @@
 #include <QtQml/QQmlContext>
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickWindow>
+#include <QtGui/QInputMethod>
+#include <QtCore/QTimer>
 #include <QtQuickControls2/QQuickStyle>
 
 #include <QtCore/private/qthread_p.h>
@@ -341,6 +346,34 @@ void QGCApplication::_initVideo()
 
 void QGCApplication::_initForNormalAppBoot()
 {
+#ifdef Q_OS_ANDROID
+    // AX12: stop the Android keyboard from taking over the whole screen with its own editor.
+    //
+    // In landscape, Android IMEs default to "fullscreen extract mode": the keyboard covers the app
+    // and draws its OWN text box to type into, which Qt leaves showing a stale value - looking
+    // exactly like the field ignores input, even though the real QML field underneath receives
+    // every keystroke (hence the value being right once committed).
+    //
+    // Hooked to the keyboard actually appearing, not to a field taking focus: Qt only creates the
+    // hidden EditText we need to patch when it raises the keyboard, so anything earlier finds
+    // nothing. Even then it can take a moment to appear, so retry for a couple of seconds.
+    // (Driving this from QML is not an option: QGCTextField lives in QGroundControl.Controls, and
+    // importing the QGroundControl module from there is a circular module dependency that stops
+    // QML loading entirely - white screen.)
+    (void) connect(QGuiApplication::inputMethod(), &QInputMethod::visibleChanged, this, []() {
+        if (!QGuiApplication::inputMethod()->isVisible()) {
+            return;
+        }
+        // AX12 DIAGNOSTIC: no EditText exists anywhere in the hierarchy, at any delay - Qt 6.8
+        // evidently doesn't use one (the old QtEditText was refactored away; the InputConnection is
+        // created on some other view). Dump the whole view tree so the right target can be
+        // identified instead of guessed at.
+        QTimer::singleShot(800, qApp, []() {
+            qCWarning(QGCApplicationLog).noquote() << "AX12 IME diagnostics:\n" << AndroidInterface::imeDiagnostics();
+        });
+    });
+#endif
+
     _initVideo(); // GStreamer must be initialized before QmlEngine
 
     QQuickStyle::setStyle("Basic");

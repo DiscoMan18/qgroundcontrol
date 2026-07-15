@@ -66,12 +66,19 @@ Row {
                 }
 
                 FactTextField {
+                    id:                     sliderValueField
                     anchors.verticalCenter: parent.verticalCenter
                     fact:                   sliderRoot.fact
                     showUnits:              false
                     showHelp:               false
-                    text:                   fact.value.toFixed(precision)
                     width:                  textMeasure.width + ScreenTools.defaultFontPixelWidth*2 // Fudged, nothing else seems to work
+
+                    // AX12: same fix as FactTextField.qml's own internal binding - guard
+                    // against fighting the user's typed input while the field is focused.
+                    Binding on text {
+                        value: fact.value.toFixed(precision)
+                        when: !sliderValueField.activeFocus
+                    }
                 }
 
                 QGCLabel {

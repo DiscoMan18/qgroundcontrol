@@ -16,6 +16,7 @@
 #include "QGCLoggingCategory.h"
 #include "SettingsManager.h"
 #include "SubtitleWriter.h"
+#include "UVCFrameRecorder.h"
 #include "Vehicle.h"
 #include "VideoReceiver.h"
 #include "VideoSettings.h"
@@ -26,6 +27,12 @@
 #endif
 #include "QtMultimediaReceiver.h"
 #include "UVCReceiver.h"
+
+#include <QtMultimedia/QCameraDevice>
+#include <QtMultimedia/QMediaDevices>
+#include <QtMultimedia/QVideoSink>
+#include <QtGui/QGuiApplication>
+#include <QtCore/QPermissions>
 
 #include <QtCore/qapplicationstatic.h>
 #include <QtCore/QDir>
@@ -62,6 +69,9 @@ VideoManager::VideoManager(QObject *parent)
 
 VideoManager::~VideoManager()
 {
+    // Safety net for any shutdown path that doesn't go through cleanup() - a recording left
+    // running would otherwise never be finalized. stop() is a no-op if not recording.
+    stopUvcFrameRecording();
     // qCDebug(VideoManagerLog) << this;
 }
 
@@ -117,14 +127,140 @@ void VideoManager::init(QQuickWindow *window)
 
     window->scheduleRenderJob(new FinishVideoInitialization(), QQuickWindow::BeforeSynchronizingStage);
 
+    // AX12: proactively request camera permission now (rather than waiting for a UVCReceiver
+    // to be lazily constructed after the user already picked a UVC source), and keep retrying
+    // the rear-camera auto-select for a few seconds until QMediaDevices actually enumerates it.
+    const QCameraPermission cameraPermission;
+    if (qApp->checkPermission(cameraPermission) == Qt::PermissionStatus::Undetermined) {
+        qApp->requestPermission(cameraPermission, this, [this](const QPermission &) {
+            _refreshVideoSourcesAndAutoSelect();
+        });
+    }
+
+    QMediaDevices *const mediaDevicesWatcher = new QMediaDevices(this);
+    (void) connect(mediaDevicesWatcher, &QMediaDevices::videoInputsChanged, this, &VideoManager::_refreshVideoSourcesAndAutoSelect);
+
+    QTimer *const autoSelectRetryTimer = new QTimer(this);
+    autoSelectRetryTimer->setInterval(1000);
+    (void) connect(autoSelectRetryTimer, &QTimer::timeout, this, [this, autoSelectRetryTimer]() {
+        _refreshVideoSourcesAndAutoSelect();
+        if (_autoSelectRearCameraDone || --_autoSelectRearCameraRetriesLeft <= 0) {
+            autoSelectRetryTimer->stop();
+            autoSelectRetryTimer->deleteLater();
+        }
+    });
+    autoSelectRetryTimer->start();
+
+    _refreshVideoSourcesAndAutoSelect(); // in case everything is already ready right now
+
     _initialized = true;
+}
+
+void VideoManager::_refreshVideoSourcesAndAutoSelect()
+{
+    // Refresh the enum list from the live device list first, every time - regardless of
+    // whether auto-select below ends up doing anything. The original list was built once at
+    // VideoSettings construction time, before camera permission was necessarily granted, so
+    // it can easily be stale/incomplete/reordered. Without keeping it in sync, the currently
+    // selected value (whether picked by auto-select or manually by the user) can silently
+    // stop matching any entry in the list, causing Fact::enumIndex() to synthesize a
+    // redundant "Unknown: <value>" duplicate entry the next time the Settings UI queries it.
+    _videoSettings->rebuildVideoSourceEnum();
+
+    // Unlike auto-select (which only ever runs once - see below), healing a corrupted value
+    // must run every single time, since the underlying QML ComboBox index race that causes
+    // the corruption can happen again on every Settings page visit, not just at startup.
+    _healCorruptedVideoSourceIfNeeded();
+
+    _tryAutoSelectRearCamera();
+}
+
+void VideoManager::refreshVideoSources()
+{
+    _refreshVideoSourcesAndAutoSelect();
+}
+
+void VideoManager::_healCorruptedVideoSourceIfNeeded()
+{
+    Fact * const videoSourceFact = _videoSettings->videoSource();
+    const QString currentRawValue = videoSourceFact->rawValue().toString();
+
+    // AX12: Fact::enumIndex() has a side effect - if the current raw value isn't found in
+    // the (possibly not-yet-rebuilt) enum list at the moment some QML binding queries it
+    // (e.g. a ComboBox's currentIndex, evaluated while our background rebuilds are still in
+    // flight, or every time the Settings page is opened), it silently synthesizes an
+    // "Unknown: <value>" enum entry - and on this device that value has been observed to get
+    // written back into the Fact itself, corrupting it. This can happen repeatedly, any time
+    // the Settings page is opened, so unlike auto-select this check is never "done" for good.
+    if (!currentRawValue.startsWith(QStringLiteral("Unknown: "))) {
+        return;
+    }
+
+    const QList<QCameraDevice> videoInputs = QMediaDevices::videoInputs();
+    for (const QCameraDevice &cameraDevice : videoInputs) {
+        const QString description = cameraDevice.description();
+        if (!description.startsWith(QStringLiteral("Unknown: ")) &&
+                (description.contains(QStringLiteral("rear"), Qt::CaseInsensitive) ||
+                 description.contains(QStringLiteral("back"), Qt::CaseInsensitive))) {
+            qCWarning(VideoManagerLog) << "Correcting corrupted video source value" << currentRawValue << "back to" << description;
+            videoSourceFact->setRawValue(description);
+            return;
+        }
+    }
+}
+
+void VideoManager::_tryAutoSelectRearCamera()
+{
+    if (_autoSelectRearCameraDone) {
+        return;
+    }
+
+    Fact * const videoSourceFact = _videoSettings->videoSource();
+    const QString currentRawValue = videoSourceFact->rawValue().toString();
+
+    if (currentRawValue != _videoSettings->disabledVideoSource()) {
+        // A real choice - either the user, or a previous successful auto-select/heal,
+        // already set this. Never override an explicit/actual choice.
+        _autoSelectRearCameraDone = true;
+        return;
+    }
+
+    const QList<QCameraDevice> videoInputs = QMediaDevices::videoInputs();
+    for (const QCameraDevice &cameraDevice : videoInputs) {
+        const QString description = cameraDevice.description();
+        if (!description.startsWith(QStringLiteral("Unknown: ")) &&
+                (description.contains(QStringLiteral("rear"), Qt::CaseInsensitive) ||
+                 description.contains(QStringLiteral("back"), Qt::CaseInsensitive))) {
+            qCInfo(VideoManagerLog) << "Auto-selecting rear/HDMI-in camera as video source:" << description;
+            videoSourceFact->setRawValue(description);
+            _autoSelectRearCameraDone = true;
+            return;
+        }
+    }
 }
 
 void VideoManager::cleanup()
 {
+    // AX12: an in-progress frame-based recording must be stopped explicitly, otherwise the
+    // recorder is torn down without QMediaRecorder::stop() ever being called and the
+    // container is never finalized (no index/duration written) - leaving a corrupt file.
+    stopUvcFrameRecording();
+
     for (VideoReceiver *receiver : std::as_const(_videoReceivers)) {
         QGCCorePlugin::instance()->releaseVideoSink(receiver->sink());
     }
+}
+
+QString VideoManager::_effectiveVideoSavePath()
+{
+    const QString override_ = SettingsManager::instance()->videoSettings()->videoSavePath()->rawValue().toString();
+    // AX12: defensively reject a content:// URI here too (in addition to converting it at
+    // pick-time in VideoSettings.qml) - a value saved before that conversion existed would
+    // otherwise still be used as-is and silently break recording.
+    if (!override_.isEmpty() && !override_.startsWith(QStringLiteral("content://"))) {
+        return override_;
+    }
+    return SettingsManager::instance()->appSettings()->videoSavePath();
 }
 
 void VideoManager::_cleanupOldVideos()
@@ -133,7 +269,7 @@ void VideoManager::_cleanupOldVideos()
         return;
     }
 
-    const QString savePath = SettingsManager::instance()->appSettings()->videoSavePath();
+    const QString savePath = _effectiveVideoSavePath();
     QDir videoDir = QDir(savePath);
     videoDir.setFilter(QDir::Files | QDir::Readable | QDir::NoSymLinks | QDir::Writable);
     videoDir.setSorting(QDir::Time);
@@ -174,13 +310,25 @@ void VideoManager::startRecording(const QString &videoFile)
 
     _cleanupOldVideos();
 
-    const QString savePath = SettingsManager::instance()->appSettings()->videoSavePath();
+    const QString savePath = _effectiveVideoSavePath();
     if (savePath.isEmpty()) {
         qgcApp()->showAppMessage(tr("Unabled to record video. Video save path must be specified in Settings."));
         return;
     }
 
     const QString videoFileUrl = videoFile.isEmpty() ? QDateTime::currentDateTime().toString("yyyy-MM-dd_hh.mm.ss") : videoFile;
+
+    // AX12: UVC sources (e.g. Rear Camera/HDMI-in) are captured via a QML CaptureSession, not
+    // any of the VideoReceiver subclasses below - route to the frame-based recorder instead
+    // (see UVCFrameRecorder). On Android that records H.264/MP4 via the platform's hardware
+    // encoder (MediaCodec + MediaMuxer); the GStreamer-specific recordingFormat setting above
+    // doesn't apply to this path.
+    if (isUvc()) {
+        const QString videoFileName = savePath + "/" + videoFileUrl + ".mp4";
+        emit requestUvcStartRecording(videoFileName);
+        return;
+    }
+
     const QString ext = kFileExtension[fileFormat];
 
     const QString videoFileNameTemplate = savePath + "/" + videoFileUrl + ".%1" + ext;
@@ -196,10 +344,103 @@ void VideoManager::startRecording(const QString &videoFile)
     }
 }
 
+void VideoManager::showRecordingDiagnostics() const
+{
+    QString text;
+
+    const VideoReceiver::FILE_FORMAT fileFormat = static_cast<VideoReceiver::FILE_FORMAT>(_videoSettings->recordingFormat()->rawValue().toInt());
+    text += QStringLiteral("recordingFormat valid: %1\n").arg(VideoReceiver::isValidFileFormat(fileFormat) ? "yes" : "NO");
+
+    const QString savePath = _effectiveVideoSavePath();
+    const QString override_ = _videoSettings->videoSavePath()->rawValue().toString();
+    text += QStringLiteral("videoSavePath: [%1]%2\n")
+                .arg(savePath.isEmpty() ? "EMPTY" : savePath, override_.isEmpty() ? "" : " (override)");
+
+    text += QStringLiteral("videoReceivers count: %1\n").arg(_videoReceivers.count());
+    for (const VideoReceiver *receiver : std::as_const(_videoReceivers)) {
+        text += QStringLiteral("- name=[%1] started=%2 uri=[%3]\n")
+                    .arg(receiver->name(), receiver->started() ? "true" : "FALSE", receiver->uri());
+    }
+
+    text += QStringLiteral("videoSource: [%1]\n").arg(_videoSettings->videoSource()->rawValue().toString());
+    text += QStringLiteral("hasVideo: %1  isUvc: %2  streaming: %3  decoding: %4\n")
+                .arg(hasVideo() ? "true" : "false", isUvc() ? "true" : "false",
+                     streaming() ? "true" : "false", decoding() ? "true" : "false");
+    if (isUvc()) {
+        text += QStringLiteral("\nNOTE: isUvc=true, so startRecording()/stopRecording() route through\n"
+                                "the QML MediaRecorder bridge (FlightDisplayViewUVC.qml), NOT the\n"
+                                "videoReceivers list above - that list is expected to be inert here.\n");
+    }
+
+    qgcApp()->showAppMessage(text, QStringLiteral("AX12 Recording Diagnostics"));
+}
+
 void VideoManager::stopRecording()
 {
+    if (isUvc()) {
+        emit requestUvcStopRecording();
+        return;
+    }
     for (VideoReceiver *receiver : std::as_const(_videoReceivers)) {
         receiver->stopRecording();
+    }
+}
+
+void VideoManager::notifyUvcRecordingStateChanged(bool active)
+{
+    if (active != _recording) {
+        _recording = active;
+        emit recordingChanged();
+        if (active) {
+            emit recordingStarted(QString());
+        }
+    }
+}
+
+void VideoManager::showUvcRecordingError(const QString &errorString) const
+{
+    qgcApp()->showAppMessage(errorString, QStringLiteral("AX12 UVC Recording Error"));
+}
+
+void VideoManager::startUvcFrameRecording(QObject *videoSink, const QString &filePath)
+{
+    QVideoSink *const sink = qobject_cast<QVideoSink *>(videoSink);
+    if (!sink) {
+        showUvcRecordingError(tr("Internal error: invalid video sink passed to startUvcFrameRecording()"));
+        return;
+    }
+
+    if (!_uvcFrameRecorder) {
+        _uvcFrameRecorder = new UVCFrameRecorder(this);
+        (void) connect(_uvcFrameRecorder, &UVCFrameRecorder::recordingActiveChanged, this, &VideoManager::notifyUvcRecordingStateChanged);
+        (void) connect(_uvcFrameRecorder, &UVCFrameRecorder::errorOccurred, this, &VideoManager::showUvcRecordingError);
+
+        // AX12: on Android the OS can kill a backgrounded app outright, without ever running
+        // our shutdown path - which would leave the recording unfinalized and the file
+        // corrupt. Finalize as soon as the app is suspended instead of gambling on getting a
+        // clean exit later.
+        (void) connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if ((state == Qt::ApplicationSuspended) && _uvcFrameRecorder && _uvcFrameRecorder->isRecording()) {
+                qCInfo(VideoManagerLog) << "App suspended while recording - finalizing video file";
+                _uvcFrameRecorder->stop();
+            }
+        });
+    }
+
+    // Recording rotation is a SEPARATE setting from the preview rotation: the preview value
+    // compensates for how Android's camera HAL presents the HDMI-in device to the QML video
+    // item, whereas recorded frames go straight from the camera to the hardware encoder and
+    // are already in their native orientation. Using the preview's value here rotated the
+    // output wrongly (in both directions, on two successive attempts to "fix" it), so the two
+    // are now decoupled and the recording rotation is user-selectable in Settings -> Video.
+    const int rotationDegrees = _videoSettings->uvcRecordingRotation()->rawValue().toInt();
+    _uvcFrameRecorder->start(sink, filePath, rotationDegrees);
+}
+
+void VideoManager::stopUvcFrameRecording()
+{
+    if (_uvcFrameRecorder) {
+        _uvcFrameRecorder->stop();
     }
 }
 
@@ -312,12 +553,11 @@ bool VideoManager::qtmultimediaEnabled()
 
 void VideoManager::setfullScreen(bool on)
 {
-    if (on) {
-        if (!_activeVehicle || _activeVehicle->vehicleLinkManager()->communicationLost()) {
-            on = false;
-        }
-    }
-
+    // AX12: stock QGC silently forced fullScreen back to false whenever there was no active
+    // vehicle / communication was lost, so the connection toolbar always stayed reachable.
+    // This fork wants a genuinely clean fullscreen video view even without a live MAVLink
+    // connection (e.g. bench-testing the camera/gimbal without an autopilot attached), so
+    // that restriction is intentionally removed here.
     if (on != _fullScreen) {
         _fullScreen = on;
         emit fullScreenChanged();

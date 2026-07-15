@@ -145,4 +145,23 @@ void setKeepScreenOn(bool on)
     //-- Screen is locked on while QGC is running on Android
 }
 
+bool disableFullscreenIme()
+{
+    const bool applied = QJniObject::callStaticMethod<jboolean>(
+        kJniQGCActivityClassName,
+        "disableFullscreenIme",
+        "()Z"
+    );
+    (void) cleanJavaException();
+    return applied;
+}
+
+QString imeDiagnostics()
+{
+    const QJniObject result = QJniObject::callStaticObjectMethod(
+        kJniQGCActivityClassName, "imeDiagnostics", "()Ljava/lang/String;");
+    (void) cleanJavaException();
+    return result.isValid() ? result.toString() : QStringLiteral("(JNI call failed)");
+}
+
 } // namespace AndroidInterface

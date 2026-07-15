@@ -47,6 +47,7 @@ Item {
     }
 
     property bool   _mainWindowIsMap:       mapControl.pipState.state === mapControl.pipState.fullState
+    property bool   _showFlightUI:          !QGroundControl.videoManager.fullScreen
     property bool   _isFullWindowItemDark:  _mainWindowIsMap ? mapControl.isSatelliteMap : true
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
     property var    _missionController:     _planController.missionController
@@ -63,6 +64,29 @@ Item {
 
     property real   _fullItemZorder:    0
     property real   _pipItemZorder:     QGroundControl.zOrderWidgets
+
+    // Swapping the PIP thumbnail (video <-> map) should automatically enter/exit true fullscreen,
+    // so tapping the video thumbnail gives a clean fullscreen video without a separate gesture.
+    // Double-clicking the fullscreen video (FlyViewVideo.qml) can still toggle the chrome back on
+    // temporarily via the existing fullScreen flag without changing which item is "main".
+    // NOTE: deferred via Qt.callLater so this never runs synchronously during initial component
+    // construction (writing to the native videoManager.fullScreen property too early can crash).
+    on_MainWindowIsMapChanged: {
+        Qt.callLater(function() {
+            QGroundControl.videoManager.fullScreen = !_mainWindowIsMap
+        })
+    }
+
+    // Also apply the same sync once at startup: on_MainWindowIsMapChanged only fires on later
+    // transitions, so if the app starts a session with video already the main window
+    // (persisted from a previous session via the "MainFlyWindowIsMap" setting), there is no
+    // "change" at startup and the handler above never runs - leaving the toolbar/chrome
+    // incorrectly visible over a video screen that should already be fullscreen.
+    Component.onCompleted: {
+        Qt.callLater(function() {
+            QGroundControl.videoManager.fullScreen = !_mainWindowIsMap
+        })
+    }
 
     function _calcCenterViewPort() {
         var newToolInset = Qt.rect(0, 0, width, height)
@@ -81,12 +105,12 @@ Item {
 
     FlyViewToolBar {
         id:         toolbar
-        visible:    !QGroundControl.videoManager.fullScreen
+        visible:    _showFlightUI
     }
 
     Item {
         id:                 mapHolder
-        anchors.top:        toolbar.bottom
+        anchors.top:        toolbar.visible ? toolbar.bottom : parent.top
         anchors.bottom:     parent.bottom
         anchors.left:       parent.left
         anchors.right:      parent.right
@@ -115,7 +139,7 @@ Item {
             item1IsFullSettingsKey: "MainFlyWindowIsMap"
             item1:                  mapControl
             item2:                  QGroundControl.videoManager.hasVideo ? videoControl : null
-            show:                   QGroundControl.videoManager.hasVideo && !QGroundControl.videoManager.fullScreen &&
+            show:                   QGroundControl.videoManager.hasVideo &&
                                         (videoControl.pipState.state === videoControl.pipState.pipState || mapControl.pipState.state === mapControl.pipState.pipState)
             z:                      QGroundControl.zOrderWidgets
 
@@ -132,7 +156,8 @@ Item {
             z:                      _fullItemZorder + 2 // we need to add one extra layer for map 3d viewer (normally was 1)
             parentToolInsets:       _toolInsets
             mapControl:             _mapControl
-            visible:                !QGroundControl.videoManager.fullScreen
+            visible:                _showFlightUI
+            mainWindowIsMap:        _mainWindowIsMap
             utmspActTrigger:        utmspSendActTrigger
             isViewer3DOpen:         viewer3DWindow.isOpen
         }
@@ -143,7 +168,35 @@ Item {
             z:                  _fullItemZorder + 2
             parentToolInsets:   widgetLayer.totalToolInsets
             mapControl:         _mapControl
-            visible:            !QGroundControl.videoManager.fullScreen
+            visible:            _showFlightUI
+        }
+
+        //-- Critical vehicle warnings (low battery, GPS loss, etc.) must always stay visible,
+        //   even when video-fullscreen mode hides the rest of the flight UI.
+        VehicleWarnings {
+            anchors.centerIn:   parent
+            z:                  QGroundControl.zOrderTopMost + 1
+        }
+
+        //-- Manual video record button - always reachable, including in true fullscreen video
+        //   mode (that's exactly when you'd want to start/stop a recording). Only shown on
+        //   the video screen, not the map.
+        FlyViewVideoRecordButton {
+            anchors.top:        parent.top
+            anchors.right:      parent.right
+            anchors.margins:    ScreenTools.defaultFontPixelWidth
+            z:                  QGroundControl.zOrderTopMost + 1
+            mainWindowIsMap:    _mainWindowIsMap
+        }
+
+        //-- Distance/bearing to the current target waypoint - always reachable on both the
+        //   map and video screens (draggable, not gated by mainWindowIsMap), so it's usable
+        //   as a course-keeping instrument while manually flying FPV along a drafted plan.
+        FlyViewWaypointBearingIndicator {
+            dragBoundsItem: _root
+            defaultX:       ScreenTools.defaultFontPixelWidth * 2
+            defaultY:       ScreenTools.defaultFontPixelHeight * 2
+            z:              QGroundControl.zOrderTopMost + 1
         }
 
         // Development tool for visualizing the insets for a paticular layer, show if needed

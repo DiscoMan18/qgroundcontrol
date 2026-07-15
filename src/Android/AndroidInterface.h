@@ -27,5 +27,14 @@ namespace AndroidInterface
     QString getSDCardPath();
     void setKeepScreenOn(bool on);
 
+    /// AX12: prevents the Android keyboard from taking over the screen with its own (stale)
+    /// editor in landscape - see QGCActivity.disableFullscreenIme(). Safe to call repeatedly;
+    /// returns false if Qt's EditText isn't in the view hierarchy yet.
+    bool disableFullscreenIme();
+
+    /// AX12 DIAGNOSTIC: dumps Qt's hidden EditText (class name + fields), so the fullscreen-IME
+    /// fix can be aimed at the right internal field rather than a guessed name.
+    QString imeDiagnostics();
+
     constexpr const char *kJniQGCActivityClassName = "org/mavlink/qgroundcontrol/QGCActivity";
 };

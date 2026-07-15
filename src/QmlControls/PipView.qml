@@ -41,6 +41,7 @@ Item {
     Component.onCompleted: {
         _initForItems()
         _componentComplete = true
+        _restorePipPosition()   // AX12: reapply a previously dragged-to position, if any
     }
 
     onItem2Changed: _initForItems()
@@ -108,13 +109,89 @@ Item {
         clip:           true
     }
 
+    // AX12: press-and-hold to drag the PiP window anywhere on screen - in its stock bottom-left
+    // corner it covers part of the FPV OSD. No visible drag handle (unlike the other draggable
+    // widgets): the PiP is small and a handle would eat into the video thumbnail.
+    //
+    // Crucially this moves the widget by adjusting its ANCHOR MARGINS rather than clearing the
+    // anchors and setting x/y. Clearing them (an earlier attempt) broke two things: the resize
+    // corner started growing the window downward instead of upward (width/height grow from
+    // whichever edge is pinned - with anchors gone that became the top-left), and the PiP jumped
+    // position when swapping map/video, since it no longer tracked the bottom edge.
+    //
+    // Drag is tracked by hand rather than via MouseArea's built-in drag.target: that must be
+    // assigned BEFORE the press is processed, so setting it from onPressAndHold (mid-press)
+    // silently does nothing for the press in progress.
     MouseArea {
         id:             pipMouseArea
         anchors.fill:   parent
         enabled:        _isExpanded
         preventStealing: true
         hoverEnabled:   true
-        onClicked:      _swapPip()
+
+        property bool _dragging:    false   ///< A hold has started a drag; movement is being tracked
+        property bool _didDrag:     false   ///< This press ended in a drag - suppress the tap action
+        property real _pressX:      0
+        property real _pressY:      0
+
+        onPressed: (mouse) => {
+            _didDrag = false
+            _pressX = mouse.x
+            _pressY = mouse.y
+        }
+
+        onPressAndHold: {
+            _dragging = true
+        }
+
+        onPositionChanged: (mouse) => {
+            if (!_dragging) {
+                return
+            }
+            _didDrag = true
+
+            const dx = mouse.x - _pressX
+            const dy = mouse.y - _pressY
+
+            // Bottom-anchored, so a downward drag (positive dy) means a SMALLER bottom margin.
+            const parentWidth  = _root.parent ? _root.parent.width  : 0
+            const parentHeight = _root.parent ? _root.parent.height : 0
+            const maxLeft   = Math.max(0, parentWidth  - _root.width)
+            const maxBottom = Math.max(0, parentHeight - _root.height)
+
+            _root.anchors.leftMargin   = Math.max(0, Math.min(maxLeft,   _root.anchors.leftMargin   + dx))
+            _root.anchors.bottomMargin = Math.max(0, Math.min(maxBottom, _root.anchors.bottomMargin - dy))
+        }
+
+        onReleased: {
+            if (_dragging) {
+                _dragging = false
+                _root._savePipPosition()
+            }
+        }
+
+        onClicked: {
+            // NOTE: clicked() fires AFTER released(), so this cannot test _dragging (already
+            // cleared above) - it must test _didDrag, which survives until the next press. An
+            // earlier version got this wrong and swapped map/video at the end of every drag.
+            if (!_didDrag) {
+                _swapPip()
+            }
+        }
+    }
+
+    function _savePipPosition() {
+        QGroundControl.saveGlobalSetting("FlyViewPipLeftMargin",   _root.anchors.leftMargin.toString())
+        QGroundControl.saveGlobalSetting("FlyViewPipBottomMargin", _root.anchors.bottomMargin.toString())
+    }
+
+    function _restorePipPosition() {
+        const savedLeft   = parseFloat(QGroundControl.loadGlobalSetting("FlyViewPipLeftMargin",   "-1"))
+        const savedBottom = parseFloat(QGroundControl.loadGlobalSetting("FlyViewPipBottomMargin", "-1"))
+        if ((savedLeft >= 0) && (savedBottom >= 0)) {
+            _root.anchors.leftMargin   = savedLeft
+            _root.anchors.bottomMargin = savedBottom
+        }
     }
 
     // MouseArea to drag in order to resize the PiP area

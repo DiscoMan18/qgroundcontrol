@@ -29,6 +29,18 @@ public:
     DEFINE_SETTINGFACT(showRecControl)
     DEFINE_SETTINGFACT(recordingFormat)
     DEFINE_SETTINGFACT(maxVideoSize)
+    /// AX12: optional override for where recorded video is saved. Empty (the default) means
+    /// "use the app's general save path + /Video", exactly the previous, only behavior -
+    /// this exists to give a dedicated, mobile-visible Browse dialog specifically for video,
+    /// since the general save-path picker in General Settings is hidden on Android/iOS.
+    DEFINE_SETTINGFACT(videoSavePath)
+    /// AX12: manual override for the UVC/HDMI camera recording resolution, stored as "WxH"
+    /// (e.g. "1920x1080") or empty for automatic (highest available, see
+    /// FlightDisplayViewUVC.qml::pickCameraFormat()). Restricted in the UI to resolutions the
+    /// device actually reports supporting, at least 1280x720.
+    DEFINE_SETTINGFACT(uvcRecordingResolution)
+    /// AX12: rotation for RECORDED video - genuinely separate from uvcVideoRotation (preview).
+    DEFINE_SETTINGFACT(uvcRecordingRotation)
     DEFINE_SETTINGFACT(enableStorageLimit)
     DEFINE_SETTINGFACT(rtspTimeout)
     DEFINE_SETTINGFACT(streamEnabled)
@@ -52,6 +64,14 @@ public:
     QString  tcpVideoSource         () { return videoSourceTCP; }
     QString  mpegtsVideoSource      () { return videoSourceMPEGTS; }
     QString  disabledVideoSource    () { return videoDisabled; }
+
+    /// Rebuilds the videoSource enum list/metadata from the currently enumerable video
+    /// devices. Called once at construction, and again later (e.g. by VideoManager) once
+    /// UVC/HDMI-in cameras actually become enumerable (which requires OS camera permission
+    /// that isn't necessarily granted yet at construction time) - so a value picked after
+    /// that point is a genuine enum entry rather than triggering Fact's "Unknown: <value>"
+    /// fallback and creating a visible duplicate in the source list.
+    void rebuildVideoSourceEnum();
 
     static constexpr const char* videoSourceNoVideo           = QT_TRANSLATE_NOOP("VideoSettings", "No Video Available");
     static constexpr const char* videoDisabled                = QT_TRANSLATE_NOOP("VideoSettings", "Video Stream Disabled");
@@ -78,5 +98,6 @@ private:
 
 private:
     bool _noVideo = false;
+    QString _preferredDefaultVideoSource;
 
 };

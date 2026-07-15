@@ -13,6 +13,16 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.PowerManager;
 import android.net.wifi.WifiManager;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+
+import java.lang.reflect.Field;
+
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.WindowManager;
@@ -228,4 +238,147 @@ public class QGCActivity extends QtActivity {
     public native boolean nativeInit();
     public native void qgcLogDebug(final String message);
     public native void qgcLogWarning(final String message);
+
+    /**
+     * AX12: stop the on-screen keyboard from hijacking the whole screen with its own editor.
+     *
+     * In landscape (which is all this device ever is), Android IMEs default to "fullscreen extract
+     * mode": the keyboard covers the app and draws its OWN large text box for you to type into.
+     * Qt keeps that extracted view out of sync, so it shows a stale value while you type - which
+     * looks exactly like "the field ignores my input", even though the real QML field underneath is
+     * receiving every character correctly (hence the value being right once committed).
+     *
+     * The native cure is IME_FLAG_NO_EXTRACT_UI | IME_FLAG_NO_FULLSCREEN on the editor. Qt doesn't
+     * set them. Qt's own hidden EditText (QtEditText) overrides onCreateInputConnection() and
+     * overwrites EditorInfo.imeOptions from a private field, so View.setImeOptions() alone is not
+     * enough - we set that private field too, and fall back to the public API if the internals ever
+     * change.
+     *
+     * @return true if the flags were applied to Qt's private field (the path that actually sticks)
+     */
+    public static boolean disableFullscreenIme() {
+        if (m_instance == null) {
+            return false;
+        }
+        try {
+            final EditText editText = findEditText(m_instance.getWindow().getDecorView());
+            if (editText == null) {
+                // Qt creates its hidden EditText lazily, only when it actually raises the keyboard -
+                // so this can legitimately be too early. The caller (C++ side) retries.
+                return false;
+            }
+
+            final int noFullscreenFlags = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+
+            // QtEditText.onCreateInputConnection() fills EditorInfo from its own private field and
+            // ignores the View's imeOptions, so patch that field too. Its name isn't API, hence the
+            // search over any int field that looks like it rather than a hardcoded guess.
+            Class<?> cls = editText.getClass();
+            while ((cls != null) && !cls.getName().startsWith("android.widget")) {
+                for (Field f : cls.getDeclaredFields()) {
+                    if ((f.getType() == int.class) && f.getName().toLowerCase().contains("imeoptions")) {
+                        try {
+                            f.setAccessible(true);
+                            f.setInt(editText, f.getInt(editText) | noFullscreenFlags);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                cls = cls.getSuperclass();
+            }
+
+            editText.setImeOptions(editText.getImeOptions() | noFullscreenFlags);
+
+            final InputMethodManager imm =
+                (InputMethodManager) m_instance.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.restartInput(editText);
+            }
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "disableFullscreenIme failed: " + e);
+            return false;
+        }
+    }
+
+    /** Depth-first search for the first EditText in the view tree (Qt keeps exactly one). */
+    private static EditText findEditText(View view) {
+        if (view instanceof EditText) {
+            return (EditText) view;
+        }
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                final EditText found = findEditText(group.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * AX12 DIAGNOSTIC: report what Qt's hidden EditText actually looks like, so the fullscreen-IME
+     * fix can target the right field instead of guessing at Qt's internals.
+     */
+    public static String imeDiagnostics() {
+        final StringBuilder sb = new StringBuilder();
+        try {
+            if (m_instance == null) {
+                return "No activity instance";
+            }
+            sb.append("VIEW TREE:\n");
+            dumpViewTree(m_instance.getWindow().getDecorView(), 0, sb);
+
+            sb.append("\nINT FIELDS OF Qt VIEWS (looking for the imeOptions the IME reads):\n");
+            dumpQtViewFields(m_instance.getWindow().getDecorView(), sb);
+        } catch (Exception e) {
+            sb.append("imeDiagnostics failed: ").append(e);
+        }
+        return sb.toString();
+    }
+
+    private static void dumpViewTree(View view, int depth, StringBuilder sb) {
+        for (int i = 0; i < depth; i++) {
+            sb.append("  ");
+        }
+        sb.append(view.getClass().getName());
+        if (view.isFocused()) {
+            sb.append("  [FOCUSED]");
+        }
+        sb.append("\n");
+
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                dumpViewTree(group.getChildAt(i), depth + 1, sb);
+            }
+        }
+    }
+
+    private static void dumpQtViewFields(View view, StringBuilder sb) {
+        if (view.getClass().getName().startsWith("org.qtproject")) {
+            sb.append("[").append(view.getClass().getName()).append("]\n");
+            Class<?> cls = view.getClass();
+            while ((cls != null) && cls.getName().startsWith("org.qtproject")) {
+                for (Field f : cls.getDeclaredFields()) {
+                    try {
+                        f.setAccessible(true);
+                        final Object v = f.get(view);
+                        sb.append("  ").append(f.getType().getSimpleName()).append(" ")
+                          .append(f.getName()).append(" = ").append(v).append("\n");
+                    } catch (Exception ignored) {
+                    }
+                }
+                cls = cls.getSuperclass();
+            }
+        }
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                dumpQtViewFields(group.getChildAt(i), sb);
+            }
+        }
+    }
 }

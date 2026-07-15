@@ -82,6 +82,15 @@ ApplicationWindow {
         readonly property real      defaultTextWidth:               ScreenTools.defaultFontPixelWidth
         readonly property var       planMasterControllerFlyView:    flyView.planController
         readonly property var       guidedControllerFlyView:        flyView.guidedController
+        // AX12: the plan currently drafted/edited in Plan View, exposed so FlyView's map can
+        // show it as a visual reference overlay for manual flying (see FlyViewMap.qml). Reads
+        // from PlanView's own internal controller (via its masterController alias) rather
+        // than the other way around, since PlanView's own load/save/upload UI depends on
+        // QML-attached helper functions that only exist on that specific object instance.
+        readonly property var       planViewMasterController:       planView.masterController
+        // AX12: shared bearing/distance-to-waypoint indicator state - see
+        // WaypointBearingState.qml for the auto-advance/manual-retarget logic.
+        property var                waypointBearingState:           WaypointBearingState {}
 
         // Number of QGCTextField's with validation errors. Used to prevent closing panels with validation errors.
         property int                validationErrorCount:           0 

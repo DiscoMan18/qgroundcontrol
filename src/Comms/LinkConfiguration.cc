@@ -13,6 +13,7 @@
 #endif
 #include "UDPLink.h"
 #include "TCPLink.h"
+#include "CRSFLinkConfiguration.h"
 #include "LogReplayLink.h"
 #ifdef QGC_ENABLE_BLUETOOTH
 #include "BluetoothLink.h"
@@ -75,6 +76,9 @@ LinkConfiguration *LinkConfiguration::createSettings(int type, const QString &na
         break;
     case TypeTcp:
         config = new TCPConfiguration(name);
+        break;
+    case TypeCRSF:
+        config = new CRSFLinkConfiguration(name);
         break;
 #ifdef QGC_ENABLE_BLUETOOTH
     case TypeBluetooth:

@@ -75,6 +75,7 @@ qt_add_qml_module(QGroundControlControlsModule
         ClickableColor.qml
         ConfigButton.qml
         DeadMouseArea.qml
+        DraggablePositioner.qml
         DropButton.qml
         DropPanel.qml
         EditPositionDialog.qml

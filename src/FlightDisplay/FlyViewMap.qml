@@ -326,6 +326,24 @@ FlightMap {
         }
     }
 
+    // AX12: also show whatever plan is currently drafted/being edited in Plan View, as a
+    // visual reference overlay for manually flying along it. This is independent of any
+    // vehicle's actual onboard mission (the Repeater above) - it reflects local edits even if
+    // nothing has been (or ever will be) uploaded to a real autopilot, which is the point for
+    // a CRSF-telemetry-only setup with no MAVLink mission support. Reads from PlanView's own
+    // controller (globals.planViewMasterController) rather than FlyView's own _planMasterController
+    // (which is unrelated - only used above for map-fit-to-mission zoom behavior).
+    PlanMapItems {
+        map:                    _root
+        largeMapView:           !pipMode
+        planMasterController:   globals.planViewMasterController
+        vehicle:                globals.planViewMasterController ? globals.planViewMasterController.managerVehicle : null
+        visible:                globals.planViewMasterController &&
+                                    globals.planViewMasterController.missionController.visualItems &&
+                                    globals.planViewMasterController.missionController.visualItems.count > 0
+        z:                      QGroundControl.zOrderVehicles - 1
+    }
+
     // Allow custom builds to add map items
     CustomMapItems {
         map:            _root

@@ -26,8 +26,14 @@ static QtMessageHandler defaultHandler = nullptr;
 
 static void msgHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
-    // Filter via QLoggingCategory rules early
-    if (!QLoggingCategory(context.category).isDebugEnabled()) {
+    // AX12: the original check here was `!QLoggingCategory(context.category).isDebugEnabled()`,
+    // applied unconditionally to every message type. isDebugEnabled() only reflects whether
+    // the *debug* level is enabled for the category - but since every qgc.* category defaults
+    // to debug=false (see QGCLoggingCategory.cc), this silently swallowed ALL messages from
+    // that category, including qCWarning/qCCritical/qCInfo, not just qCDebug. Only actual
+    // debug-type messages should be gated by isDebugEnabled(); warnings/critical/info should
+    // always get through regardless of the category's debug flag.
+    if (type == QtDebugMsg && !QLoggingCategory(context.category).isDebugEnabled()) {
         return;
     }
 

@@ -20,6 +20,8 @@
 #include "AutoConnectSettings.h"
 #include "TCPLink.h"
 #include "UDPLink.h"
+#include "CRSFLink.h"
+#include "CRSFLinkConfiguration.h"
 
 #ifdef QGC_ENABLE_BLUETOOTH
 #include "BluetoothLink.h"
@@ -135,6 +137,9 @@ bool LinkManager::createConnectedLink(SharedLinkConfigurationPtr &config)
         break;
     case LinkConfiguration::TypeTcp:
         link = std::make_shared<TCPLink>(config);
+        break;
+    case LinkConfiguration::TypeCRSF:
+        link = std::make_shared<CRSFLink>(config);
         break;
 #ifdef QGC_ENABLE_BLUETOOTH
     case LinkConfiguration::TypeBluetooth:
@@ -344,6 +349,9 @@ void LinkManager::loadLinkConfigurationList()
                 break;
             case LinkConfiguration::TypeTcp:
                 link = new TCPConfiguration(name);
+                break;
+            case LinkConfiguration::TypeCRSF:
+                link = new CRSFLinkConfiguration(name);
                 break;
 #ifdef QGC_ENABLE_BLUETOOTH
             case LinkConfiguration::TypeBluetooth:
@@ -566,6 +574,7 @@ QStringList LinkManager::linkTypeStrings() const
 #ifndef QGC_AIRLINK_DISABLED
     list += tr("AirLink");
 #endif
+    list += tr("CRSF");
     list += tr("Log Replay");
 
     if (list.size() != static_cast<int>(LinkConfiguration::TypeLast)) {

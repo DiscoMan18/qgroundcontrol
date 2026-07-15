@@ -33,6 +33,16 @@ Item {
 
     property bool planControlColapsed: false
 
+    /// AX12: exposes the internal PlanMasterController (below) so FlyView's map can show
+    /// whatever plan is currently drafted/edited here as a visual reference overlay for
+    /// manual flying - see FlyViewMap.qml's use of globals.planViewMasterController. This is
+    /// read-only from the outside; PlanView itself always uses its own internal controller
+    /// for everything (loading/saving/uploading etc rely on JS helper functions that are only
+    /// attached to this specific QML object instance, so swapping the whole controller object
+    /// out from under PlanView's own UI - as an earlier version of this comment's surrounding
+    /// code did - silently breaks those functions instead).
+    property alias masterController: planMasterController
+
     readonly property int   _decimalPlaces:             8
     readonly property real  _margin:                    ScreenTools.defaultFontPixelHeight * 0.5
     readonly property real  _toolsMargin:               ScreenTools.defaultFontPixelWidth * 0.75

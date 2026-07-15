@@ -24,6 +24,16 @@ DECLARE_SETTINGGROUP(Video, "Video")
 {
     qmlRegisterUncreatableType<VideoSettings>("QGroundControl.SettingsManager", 1, 0, "VideoSettings", "Reference only");
 
+    rebuildVideoSourceEnum();
+
+    _setForceVideoDecodeList();
+
+    // Set default value for videoSource
+    _setDefaults();
+}
+
+void VideoSettings::rebuildVideoSourceEnum()
+{
     // Setup enum values for videoSource settings into meta data
     QVariantList videoSourceList;
 #if defined(QGC_GST_STREAMING) || defined(QGC_QT_STREAMING)
@@ -43,14 +53,44 @@ DECLARE_SETTINGGROUP(Video, "Video")
     #endif
 #endif
 #ifndef QGC_DISABLE_UVC
-    videoSourceList.append(UVCReceiver::getDeviceNameList());
+    {
+        // AX12: on this device, Android/Qt can report what is really the same physical
+        // HDMI-in camera as two separate QCameraDevice entries with different ids - one with
+        // a normal description (e.g. "Rear Camera: 0") and a redundant duplicate whose
+        // description is generically prefixed "Unknown: " (confirmed via an in-app
+        // diagnostic dump of QMediaDevices::videoInputs(), which showed two distinct ids for
+        // what's the same physical device). Drop any such "Unknown: " entries - they're
+        // never a useful, user-meaningful selection.
+        const QStringList uvcDeviceNames = UVCReceiver::getDeviceNameList();
+        for (const QString &deviceName : uvcDeviceNames) {
+            if (!deviceName.startsWith(QStringLiteral("Unknown: "))) {
+                videoSourceList.append(deviceName);
+            }
+        }
+    }
 #endif
     if (videoSourceList.count() == 0) {
         _noVideo = true;
         videoSourceList.append(videoSourceNoVideo);
         setVisible(false);
     } else {
+        _noVideo = false;
+        setVisible(true);
         videoSourceList.insert(0, videoDisabled);
+
+        //-- AX12: prefer auto-selecting a UVC/HDMI "rear camera"-style device (e.g. the
+        //   Walksnail/HDMI-in video receiver, which Android enumerates as a rear-facing
+        //   camera) as the default video source on first run, instead of leaving video
+        //   disabled. Only applies to the *default* value - if the user has ever picked a
+        //   source themselves, their saved choice always takes precedence over this.
+        for (const QVariant& videoSource: videoSourceList) {
+            const QString sourceName = videoSource.toString();
+            if (sourceName.contains(QStringLiteral("rear"), Qt::CaseInsensitive) ||
+                    sourceName.contains(QStringLiteral("back"), Qt::CaseInsensitive)) {
+                _preferredDefaultVideoSource = sourceName;
+                break;
+            }
+        }
     }
 
     // make translated strings
@@ -61,16 +101,23 @@ DECLARE_SETTINGGROUP(Video, "Video")
 
     _nameToMetaDataMap[videoSourceName]->setEnumInfo(videoSourceCookedList, videoSourceList);
 
-    _setForceVideoDecodeList();
-
-    // Set default value for videoSource
-    _setDefaults();
+    // AX12: FactMetaData::setEnumInfo() (above) only mutates the raw metadata - it does NOT
+    // notify QML. Fact::setEnumInfo() is the version that does (it additionally emits
+    // enumsChanged()), but calling that here would force-create the Fact via videoSource()
+    // before the enum info above is actually in place, which has its own "reset value to
+    // Disabled if not in the (still old/empty) enum list" side effect. So: only emit the
+    // notification if the Fact object already exists.
+    if (_videoSourceFact) {
+        emit _videoSourceFact->enumsChanged();
+    }
 }
 
 void VideoSettings::_setDefaults()
 {
     if (_noVideo) {
         _nameToMetaDataMap[videoSourceName]->setRawDefaultValue(videoSourceNoVideo);
+    } else if (!_preferredDefaultVideoSource.isEmpty()) {
+        _nameToMetaDataMap[videoSourceName]->setRawDefaultValue(_preferredDefaultVideoSource);
     } else {
         _nameToMetaDataMap[videoSourceName]->setRawDefaultValue(videoDisabled);
     }
@@ -86,6 +133,9 @@ DECLARE_SETTINGSFACT(VideoSettings, enableStorageLimit)
 DECLARE_SETTINGSFACT(VideoSettings, streamEnabled)
 DECLARE_SETTINGSFACT(VideoSettings, disableWhenDisarmed)
 DECLARE_SETTINGSFACT(VideoSettings, uvcVideoRotation)
+DECLARE_SETTINGSFACT(VideoSettings, videoSavePath)
+DECLARE_SETTINGSFACT(VideoSettings, uvcRecordingResolution)
+DECLARE_SETTINGSFACT(VideoSettings, uvcRecordingRotation)
 
 DECLARE_SETTINGSFACT_NO_FUNC(VideoSettings, videoSource)
 {

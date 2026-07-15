@@ -30,7 +30,10 @@ qt_add_qml_module(FlightDisplayModule
         FlyViewTopRightColumnLayout.qml
         FlyViewTopRightPanel.qml
         FlyViewVideo.qml
+        FlyViewVideoRecordButton.qml
+        FlyViewWaypointBearingIndicator.qml
         FlyViewWidgetLayer.qml
+        WaypointBearingState.qml
         GripperMenu.qml
         GuidedActionConfirm.qml
         GuidedActionGripper.qml

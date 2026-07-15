@@ -36,6 +36,7 @@ Item {
     property var    totalToolInsets:        _totalToolInsets
     property var    mapControl
     property bool   isViewer3DOpen:         false
+    property bool   mainWindowIsMap:        true
 
     property var    _activeVehicle:         QGroundControl.multiVehicleManager.activeVehicle
     property var    _planMasterController:  globals.planMasterControllerFlyView
@@ -97,16 +98,73 @@ Item {
         property real rightEdgeCenterInset: rightEdgeTopInset
     }
 
-    FlyViewBottomRightRowLayout {
+    // Invisible sizing/inset reference matching the *default* (undragged) combined footprint
+    // of the telemetry bar + compass below - other widgets (toolstrip max height, top-right
+    // panel bottom anchor, etc.) reserve space based on this, same as before either widget
+    // became individually draggable.
+    Item {
         id:                 bottomRightRowLayout
         anchors.margins:    _layoutMargin
         anchors.bottom:     parent.bottom
         anchors.right:      parent.right
-        spacing:            _layoutSpacing
+        visible:            mainWindowIsMap
 
-        property real bottomEdgeRightInset:     height + _layoutMargin
+        width:  telemetryBarDrag.width + _layoutSpacing + compassDrag.width
+        height: Math.max(telemetryBarDrag.height, compassDrag.height)
+
+        property real bottomEdgeRightInset:     visible ? height + _layoutMargin : 0
         property real bottomEdgeCenterInset:    bottomEdgeRightInset
-        property real rightEdgeBottomInset:     width + _layoutMargin
+        property real rightEdgeBottomInset:     visible ? width + _layoutMargin : 0
+    }
+
+    // Compass/attitude widget - draggable anywhere on the fly view. Defaults to the same
+    // bottom-right corner spot it always occupied.
+    DraggablePositioner {
+        id:             compassDrag
+        settingsKey:    "FlyViewCompassPanelPosition"
+        dragBounds:     _root
+        // NOTE: deliberately does NOT read instrumentPanel.visible here - something (likely
+        // deep in QQC2's Control internals, triggered by the Loader-based contentItem sizing
+        // in SelectableControl.qml) was imperatively overriding that binding to false after
+        // the fact, even though the condition it was set from evaluated true. Computing the
+        // same condition independently here, and leaving instrumentPanel's own visible as a
+        // simple constant, sidesteps whatever was corrupting it.
+        visible:        mainWindowIsMap && QGroundControl.corePlugin.options.flyView.showInstrumentPanel && _showSingleVehicleUI
+        z:              QGroundControl.zOrderWidgets
+
+        defaultX:       _root.width - width - _layoutMargin
+        defaultY:       _root.height - height - _layoutMargin
+
+        contentWidth:   instrumentPanel.width
+        contentHeight:  instrumentPanel.height
+
+        FlyViewInstrumentPanel {
+            id:      instrumentPanel
+            visible: true
+        }
+    }
+
+    // Telemetry values bar - draggable anywhere on the fly view. Defaults to sitting just to
+    // the left of the compass, same as the original combined layout.
+    DraggablePositioner {
+        id:             telemetryBarDrag
+        settingsKey:    "FlyViewTelemetryBarPosition"
+        dragBounds:     _root
+        visible:        mainWindowIsMap
+        z:              QGroundControl.zOrderWidgets
+
+        defaultX:       compassDrag.defaultX - width - _layoutSpacing
+        defaultY:       _root.height - height - _layoutMargin
+
+        contentWidth:   telemetryBar.width
+        contentHeight:  telemetryBar.height
+
+        TelemetryValuesBar {
+            id:                     telemetryBar
+            extraWidth:             instrumentPanel.extraValuesWidth
+            settingsGroup:          factValueGrid.telemetryBarSettingsGroup
+            specificVehicleForCard: null // Tracks active vehicle
+        }
     }
 
     FlyViewMissionCompleteDialog {
@@ -195,11 +253,6 @@ Item {
 
     GripperMenu {
         id: gripperOptions
-    }
-
-    VehicleWarnings {
-        anchors.centerIn:   parent
-        z:                  QGroundControl.zOrderTopMost
     }
 
     MapScale {
